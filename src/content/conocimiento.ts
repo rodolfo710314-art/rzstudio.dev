@@ -6,6 +6,8 @@ const lista = (xs: readonly string[]) => xs.map((x) => `- ${x}`).join("\n");
 export const CONOCIMIENTO = `## Quiénes somos
 ${HISTORIA.titulo}
 ${HISTORIA.resumen}
+Historia, contada por Rodolfo, fundador de RZ Studio:
+${HISTORIA.nombre}
 ${HISTORIA.quienes.join("\n")}
 
 ## Cómo se reparte el trabajo
