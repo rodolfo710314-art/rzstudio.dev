@@ -1,89 +1,83 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getActiveKey } from '@/lib/runtime-key';
-import { checkRateLimit, clientIp } from '@/lib/rate-limit';
-import { getDailyTokens } from '@/lib/usage';
-import { callLLM } from '@/lib/llm';
+import Anthropic from "@anthropic-ai/sdk";
+import { NextRequest, NextResponse } from "next/server";
+import { INSTRUCCIONES } from "@/content/conocimiento";
+import { CONTACTO } from "@/content/sitio";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { limpiarHistorial, MAX_LETRAS } from "@/lib/historial-chat";
+import { getActiveKey } from "@/lib/runtime-key";
+import { getDailyTokens, recordUsage } from "@/lib/usage";
 
-interface ChatMessage {
-  role: 'user' | 'assistant';
-  content: string;
+const MODELO = process.env.RZ_CHAT_MODEL ?? "claude-haiku-5-5";
+const TOPE_DIARIO = Number(process.env.RZ_CHAT_DAILY_TOKEN_CAP) || 150_000;
+const PROYECTO = "chat-publico";
+
+// Respaldo del tope: si el registro de consumo falla, este contador sigue
+// frenando el gasto de esta instancia.
+const local = { dia: "", tokens: 0 };
+
+function sumarLocal(tokens: number) {
+  const hoy = new Date().toISOString().slice(0, 10);
+  if (local.dia !== hoy) Object.assign(local, { dia: hoy, tokens: 0 });
+  local.tokens += tokens;
+  return local.tokens;
 }
 
-const MAX_MESSAGE_LENGTH = 2000;
-const MAX_HISTORY_TURNS = 10;
+const falla = (error: string, status: number, headers?: HeadersInit) =>
+  NextResponse.json({ error }, { status, headers });
 
-// Blindaje del chat público (riesgo #1 del análisis):
-// - rate limit por IP
-// - tope diario global de tokens — al alcanzarse degrada a modo demo
-const RATE_MAX_PER_MIN = 10;
-const DAILY_TOKEN_CAP = parseInt(process.env.RZ_CHAT_DAILY_TOKEN_CAP ?? '150000', 10);
-const CHAT_PROJECT_ID = 'chat-publico';
-
-const DEMO_REPLY =
-  'hola. soy el núcleo de rzstudio en modo demostración — el cupo de conversación de hoy se agotó. vuelve mañana o escríbenos por el formulario de contacto.';
+const noDisponible = () =>
+  falla(`El chat no está disponible ahora. Escríbenos a ${CONTACTO.correo}.`, 503);
 
 export async function POST(req: NextRequest) {
+  const limite = checkRateLimit(`chat:${clientIp(req)}`, 10, 60_000);
+  if (!limite.allowed) {
+    return falla("Son muchos mensajes seguidos. Espera un minuto.", 429, {
+      "Retry-After": String(limite.retryAfterSeconds),
+    });
+  }
+
+  const cuerpo = await req.json().catch(() => null);
+  const mensaje = typeof cuerpo?.message === "string" ? cuerpo.message.trim() : "";
+  if (!mensaje) return falla("Escribe una pregunta.", 400);
+  if (mensaje.length > MAX_LETRAS) return falla(`Usa menos de ${MAX_LETRAS} letras.`, 400);
+
   try {
-    // Rate limit por IP
-    const ip = clientIp(req);
-    const rate = checkRateLimit(`chat:${ip}`, RATE_MAX_PER_MIN, 60_000);
-    if (!rate.allowed) {
-      return NextResponse.json(
-        { error: 'demasiados mensajes — espera un momento' },
-        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } },
-      );
+    const apiKey = await getActiveKey();
+    if (!apiKey) return noDisponible();
+
+    if (Math.max(await getDailyTokens(PROYECTO), sumarLocal(0)) >= TOPE_DIARIO) {
+      return falla(`El chat llegó a su límite de hoy. Escríbenos a ${CONTACTO.correo}.`, 503);
     }
 
-    const body = await req.json();
-    const { message, history } = body as { message?: string; history?: ChatMessage[] };
-
-    if (!message || typeof message !== 'string') {
-      return NextResponse.json({ error: 'Mensaje es requerido' }, { status: 400 });
-    }
-
-    if (message.length > MAX_MESSAGE_LENGTH) {
-      return NextResponse.json({ error: 'Mensaje demasiado largo' }, { status: 400 });
-    }
-
-    // Sin Anthropic Y sin posibilidad de fallback no hay motor; el cliente
-    // unificado intenta Gemini si Anthropic falla, así que solo verificamos el tope.
-    if (!(await getActiveKey()) && !process.env.GEMINI_MODEL) {
-      return NextResponse.json({
-        reply: 'hola. soy el núcleo de rzstudio en modo demostración. configura la anthropic_api_key para habilitar mi cerebro completo.',
-        mode: 'demo',
-      });
-    }
-
-    // Tope diario global — protege el presupuesto de la cuenta
-    if ((await getDailyTokens(CHAT_PROJECT_ID)) >= DAILY_TOKEN_CAP) {
-      return NextResponse.json({ reply: DEMO_REPLY, mode: 'demo' });
-    }
-
-    // Build conversation history (cap at MAX_HISTORY_TURNS to control token spend)
-    const safeHistory: ChatMessage[] = Array.isArray(history)
-      ? history.slice(-MAX_HISTORY_TURNS).filter(
-          (m) => m.role && m.content && typeof m.content === 'string',
-        )
-      : [];
-
-    const messages: ChatMessage[] = [
-      ...safeHistory,
-      { role: 'user', content: message },
-    ];
-
-    // Cliente unificado: Sonnet 4.6 → fallback Gemini (registra consumo internamente)
-    const result = await callLLM({
-      system:
-        'Eres el asistente experto de RZStudio. Responde de forma concisa, profesional y con estilo terminal — usa minúsculas cuando sea apropiado. Tu objetivo es ayudar a los visitantes a entender cómo la IA de RZStudio puede potenciar sus proyectos. Sé directo y evita respuestas genéricas.',
-      messages,
-      maxTokens: 1024,
-      projectId: CHAT_PROJECT_ID,
-      agent: 'chat',
+    const cliente = new Anthropic({ apiKey, timeout: 30_000, maxRetries: 1 });
+    const r = await cliente.messages.create({
+      model: MODELO,
+      max_tokens: 2000,
+      output_config: { effort: "low" },
+      system: [{ type: "text", text: INSTRUCCIONES, cache_control: { type: "ephemeral" } }],
+      messages: [...limpiarHistorial(cuerpo.history), { role: "user", content: mensaje }],
     });
 
-    return NextResponse.json({ reply: result.text || 'respuesta no disponible.', mode: 'live' });
-  } catch (error) {
-    console.error('Error en Chat API:', error);
-    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+    const entrada =
+      r.usage.input_tokens + (r.usage.cache_read_input_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0);
+    sumarLocal(entrada + r.usage.output_tokens);
+    await recordUsage({
+      projectId: PROYECTO,
+      agent: "chat",
+      model: r.model,
+      inputTokens: entrada,
+      outputTokens: r.usage.output_tokens,
+    }).catch((e) => console.error("[chat] consumo sin registrar:", e));
+
+    const texto = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+    if (r.stop_reason === "refusal" || !texto) {
+      return NextResponse.json({ reply: `Esa pregunta no la puedo responder aquí. Escríbenos a ${CONTACTO.correo}.` });
+    }
+    return NextResponse.json({ reply: texto });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) console.error("[chat] límite de Anthropic:", e.message);
+    else if (e instanceof Anthropic.APIError) console.error("[chat] Anthropic respondió", e.status, e.message);
+    else console.error("[chat]", e);
+    return noDisponible();
   }
 }

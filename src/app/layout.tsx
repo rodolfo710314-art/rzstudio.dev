@@ -1,50 +1,22 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Schibsted_Grotesk } from "next/font/google";
+import { DESPLIEGUE } from "@/lib/despliegue";
 import "./globals.css";
 
-import { HardwareProvider } from "@/context/HardwareContext";
-import { Navbar } from "@/components/ui/Navbar";
-import { Footer } from "@/components/ui/Footer";
-import { SmartChatbot } from "@/components/ia/SmartChatbot";
-import { NeuralNetwork } from "@/components/canvas/NeuralNetwork";
-
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
-});
+const letra = Schibsted_Grotesk({ variable: "--font-sitio", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "rzstudio // desarrollo web y apps con ia",
-  description: "desarrollamos soluciones inteligentes que se adaptan, predicen y evolucionan con tu negocio.",
+  metadataBase: new URL(DESPLIEGUE.url),
+  title: { default: "RZ Studio: apps Android para negocios de Baja California", template: "%s | RZ Studio" },
+  description:
+    "Revisamos tu sitio web gratis y construimos la app Android de tu negocio. Una persona y varias IA, con proyectos reales y precios a la vista.",
+  openGraph: { type: "website", locale: "es_MX", siteName: "RZ Studio" },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html
-      lang="es"
-      className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col bg-transparent text-white">
-        <a href="#contenido" className="skip-link">saltar al contenido_</a>
-        <HardwareProvider>
-          <NeuralNetwork />
-          <Navbar />
-          <div id="contenido" className="flex-1">
-            {children}
-          </div>
-          <Footer />
-          <SmartChatbot />
-        </HardwareProvider>
-      </body>
+    <html lang="es-MX" className={letra.variable}>
+      <body>{children}</body>
     </html>
   );
 }

@@ -59,8 +59,7 @@ export async function sendFollowupEmail(to: string, projectName: string, token: 
 
 hace dos días activaste "${projectName}" en tu dispositivo.
 
-¿sobrevivió el código? entra aquí y cuéntale al agente simbiosis qué falló:
-${baseUrl()}/simbiosis?view=simbiosis
+¿sobrevivió el código? responde este correo y cuéntanos qué falló.
 
 tu token sigue activo: ${baseUrl()}/activate/${token}
 
