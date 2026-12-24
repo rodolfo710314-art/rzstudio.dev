@@ -45,7 +45,7 @@ export default function Inicio() {
       </section>
 
       <section id="historia" className="historia">
-        <h2>Una persona y varias IA que se conocen</h2>
+        <h2>{HISTORIA.nombre}</h2>
         <div>
           {HISTORIA.quienes.map((p) => <p key={p}>{p}</p>)}
           <blockquote>{HISTORIA.cita}</blockquote>

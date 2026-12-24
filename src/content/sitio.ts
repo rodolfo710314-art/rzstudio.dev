@@ -10,9 +10,12 @@ export const HISTORIA = {
   titulo: "La IA y el humano funcionan mejor cuando logran la simbiosis.",
   resumen:
     "Revisamos tu sitio web gratis y construimos la app Android de tu negocio. Trabajamos con negocios de Baja California.",
+  nombre: "RZ: la R es de Rodolfo y la Z es de mi nieta.",
   quienes: [
-    "RZ Studio es un estudio de software de una persona que trabaja con varias IA. La persona decide y responde. Las IA leen, escriben, prueban y buscan errores.",
-    "Existimos porque muchos negocios usan la IA como si fuera un buscador, o le temen como si fuera un reemplazo. Con las dos ideas se pierde lo mejor: que cada parte conozca a la otra.",
+    "Tengo 56 años y me apasiona el código. Durante mucho tiempo la familia fue primero, y no hubo tiempo de crecer en el ramo. Hoy puedo hacerlo.",
+    "Competir en una carrera contra la inteligencia artificial sería una locura. Prefiero la mezcla: ella procesa y ejecuta; yo pongo el instinto, el oído para el tono de una frase y lo que solo se sabe por haberlo vivido. Juntos creamos soluciones para que los ratos amargos sean menos.",
+    "Mi nieta es mi impulso. Me recuerda que vivimos de cosas que no creamos, y que nos toca crear cosas que quizá no usaremos.",
+    "Podría ver esta revolución desde un sofá. Prefiero participar.",
   ],
   cita: "Es decirle a la IA: conóceme. Decirle al humano: conoce la IA y permite que te conozca.",
 } as const;
