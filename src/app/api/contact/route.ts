@@ -1,10 +1,11 @@
-// Formulario de contacto real (Fase A): guarda el prospecto SIEMPRE y además
-// lo reenvía por correo a CONTACT_EMAIL cuando Resend está configurado.
-// Así no se pierde ningún lead aunque el email aún no esté activo.
+// Formulario de contacto: guarda el mensaje y lo reenvía a CONTACT_EMAIL con Resend.
+// Solo responde "ok" si quedó en un almacén permanente o salió por correo. En producción, el disco
+// de Cloud Run se borra al reiniciar, así que guardar ahí no cuenta como recibido.
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { docSet } from "@/lib/db";
+import { docSet, firestoreEnabled } from "@/lib/db";
+import { isPersistentStorage } from "@/lib/jstore";
 import { sendEmail, emailConfigured } from "@/lib/email";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 
@@ -14,9 +15,9 @@ export interface ContactLead {
   id:        string;
   nombre:    string;
   email:     string;
+  sitio:     string;
   mensaje:   string;
   consent:   boolean;
-  ip?:       string;
   emailed:   boolean;
   createdAt: string;
 }
@@ -27,29 +28,32 @@ export async function POST(req: NextRequest) {
   const rate = checkRateLimit(`contact:${ip}`, 3, 60_000);
   if (!rate.allowed) {
     return NextResponse.json(
-      { error: "demasiados envíos — espera un momento" },
+      { error: "Son muchos envíos seguidos. Espera un minuto." },
       { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
     );
   }
 
   const body = await req.json().catch(() => ({}));
-  const nombre  = (body.nombre  as string | undefined)?.trim() ?? "";
-  const email   = (body.email   as string | undefined)?.trim() ?? "";
-  const mensaje = (body.mensaje as string | undefined)?.trim() ?? "";
-  const consent = body.consent === true;
+  const campo = (valor: unknown, max: number) =>
+    typeof valor === "string" ? valor.trim().slice(0, max) : "";
+  const nombre  = campo(body?.nombre, 120).replace(/\s+/g, " ");
+  const email   = campo(body?.email, 200);
+  const sitio   = campo(body?.sitio, 300);
+  const mensaje = campo(body?.mensaje, 4001);
+  const consent = body?.consent === true;
 
   if (!nombre || !email || !mensaje) {
-    return NextResponse.json({ error: "nombre, email y mensaje son requeridos" }, { status: 400 });
+    return NextResponse.json({ error: "Escribe tu nombre, tu correo y tu mensaje." }, { status: 400 });
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return NextResponse.json({ error: "email inválido" }, { status: 400 });
+    return NextResponse.json({ error: "Revisa tu correo: le falta algo." }, { status: 400 });
   }
   if (mensaje.length > 4000) {
-    return NextResponse.json({ error: "mensaje demasiado largo" }, { status: 400 });
+    return NextResponse.json({ error: "Tu mensaje es muy largo. Usa menos de 4000 letras." }, { status: 400 });
   }
   if (!consent) {
     return NextResponse.json(
-      { error: "debes aceptar el aviso de privacidad para enviar" },
+      { error: "Acepta el aviso de privacidad para enviar." },
       { status: 400 },
     );
   }
@@ -65,6 +69,7 @@ export async function POST(req: NextRequest) {
 
 nombre:  ${nombre}
 email:   ${email}
+sitio:   ${sitio || "no lo escribió"}
 fecha:   ${new Date().toLocaleString("es-MX")}
 
 mensaje:
@@ -74,18 +79,30 @@ ${mensaje}
     );
   }
 
-  // El lead se guarda siempre — el correo es un canal, no la fuente de verdad
   const lead: ContactLead = {
     id: randomUUID(),
     nombre,
     email,
+    sitio,
     mensaje,
     consent,
-    ip,
     emailed,
     createdAt: new Date().toISOString(),
   };
-  await docSet("contact-leads", lead);
+  let guardado = false;
+  try {
+    await docSet("contact-leads", lead);
+    guardado = firestoreEnabled() || isPersistentStorage() || process.env.NODE_ENV !== "production";
+  } catch (e) {
+    console.error("[contacto] no se pudo guardar:", e);
+  }
+
+  if (!guardado && !emailed) {
+    return NextResponse.json(
+      { error: `No pudimos recibir tu mensaje. Escríbenos a ${CONTACT_EMAIL}.` },
+      { status: 503 },
+    );
+  }
 
   return NextResponse.json({ ok: true });
 }
