@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Chat } from "@/components/sitio/Chat";
 import { Marca } from "@/components/sitio/Marca";
 import { CONTACTO } from "@/content/sitio";
+import { DESPLIEGUE } from "@/lib/despliegue";
 import "./sitio.css";
 
 export default function SitioLayout({ children }: { children: React.ReactNode }) {
@@ -24,7 +25,7 @@ export default function SitioLayout({ children }: { children: React.ReactNode })
         <a href={`mailto:${CONTACTO.correo}`}>{CONTACTO.correo}</a>
         <Link href="/legal/privacidad">Aviso de privacidad</Link>
       </footer>
-      <Chat />
+      {DESPLIEGUE.hayChat && <Chat />}
     </div>
   );
 }

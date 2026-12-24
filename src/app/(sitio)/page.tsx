@@ -4,6 +4,7 @@ import { Trenza } from "@/components/sitio/Trenza";
 import {
   COMPROMISOS, CONTACTO, FECHA_CONTEOS, HISTORIA, NOTAS_PRECIO, PASOS, PRECIOS, PROYECTOS, REPARTO, pesos,
 } from "@/content/sitio";
+import { DESPLIEGUE } from "@/lib/despliegue";
 import arquitectos from "@/imagenes/arquitectos.jpg";
 import auditoria from "@/imagenes/auditoria.jpg";
 import leeconmigo from "@/imagenes/leeconmigo.jpg";
@@ -149,10 +150,10 @@ export default function Inicio() {
       <section id="contacto" className="contacto">
         <div>
           <h2>Mándanos el enlace de tu sitio</h2>
-          <p>La revisión es gratis y no te obliga a nada. También puedes escribir directo:</p>
+          <p>La revisión es gratis y no te obliga a nada. {DESPLIEGUE.hayFormulario ? "También puedes escribir directo:" : "Escríbenos por correo:"}</p>
           <a className="correo" href={`mailto:${CONTACTO.correo}`}>{CONTACTO.correo}</a>
         </div>
-        <Formulario />
+        {DESPLIEGUE.hayFormulario && <Formulario />}
       </section>
     </>
   );
